@@ -35,7 +35,7 @@ A list is denser than cards, it sorts by urgency, and a pipeline in each row sho
 
 ## Tokens
 
-Both themes follow the system setting. Define these as CSS variables and use nothing else.
+The board is dark by default, whatever the system setting. A toggle in the top bar switches to light and back, and the browser remembers the choice (localStorage). The saved theme is applied in `<head>`, before the first paint, so a reload never flashes the other theme. Define these as CSS variables and use nothing else.
 
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ Verdicts reuse the state colours: READY, PASS, ACCEPT, DONE are `--done`. FAIL, 
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│ factory   ~/.software-factory        2 need you · 3 running · 5 done today · $4.31   ● live  ? │
+│ factory   ~/.software-factory      2 need you · 3 running · 5 done today · $4.31   ● live  ◐  ? │
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │ / Filter tickets                                    All  Needs you  Running  Done        │
 ├───────────────────────────────────────────────────────────────┬──────────────────────────┤
@@ -81,10 +81,11 @@ Verdicts reuse the state colours: READY, PASS, ACCEPT, DONE are `--done`. FAIL, 
 
 ### Top bar
 
-One line, 44px. Left: the word `factory` in mono, then the factory home path in tertiary text, with the home folder shortened to `~`. Right: counts as plain text separated by middle dots, then the live indicator, then a `?` button.
+One line, 44px. Left: the word `factory` in mono, then the factory home path in tertiary text, with the home folder shortened to `~`. Right: counts as plain text separated by middle dots, then the live indicator, then the theme toggle, then a `?` button.
 
 - Counts: need you (waiting plus stopped), running, done today, API cost of today's tickets. A count of zero is tertiary text. "need you" is in `--waiting` when it is not zero.
 - Live indicator: a 6px dot and the word `live` in `--done`. When the board cannot reach the server, the dot and the words `offline` are `--stopped`.
+- Theme toggle: a half-filled circle in a ghost square styled like `?`. Its title says what a click does: `Switch to light theme` or `Switch to dark theme`.
 
 ### Filter row
 
@@ -188,5 +189,5 @@ One line at the bottom, 28px, tertiary 11px text: `j` `k` move, `enter` open, `e
 - The tab title starts with the number of tickets that need Levi.
 - Every string from a ticket is put on the page as text, never as HTML.
 - The selected ticket id is kept in the URL hash, so a reload reopens it, and changing the hash opens that ticket.
-- Colours do not animate when the system theme changes. Only hover changes are transitioned.
+- Colours do not animate when the theme changes. The toggle switches every colour in the same frame. Only hover changes are transitioned.
 - No request leaves localhost. No library, no build step, one file.

@@ -8,9 +8,11 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
+import board
 import tickets
 import usage
 from tickets import FactoryError
@@ -45,6 +47,80 @@ class FactoryCase(unittest.TestCase):
         if kind:
             tickets.update_ticket(ticket["id"], "Sorted.", kind=kind)
         return ticket["id"]
+
+    def make_lane(self, name, *members):
+        lane = tickets.factory_home().resolve() / "queues" / name
+        lane.mkdir(parents=True)
+        tickets.write_json(lane / "lane-order.json", [{"ticket": member} for member in members])
+        return lane
+
+    def run_lane(self, script):
+        worker = subprocess.Popen([sys.executable, "-u", str(script)])
+        self.addCleanup(worker.wait, timeout=5)
+        self.addCleanup(worker.terminate)
+        return worker
+
+    def board_tickets(self):
+        return {ticket["id"]: ticket for ticket in board.board_payload()["tickets"]}
+
+    def test_board_validates_the_live_worker_against_its_own_lane(self):
+        active = self.open_ticket("Active work")
+        next_ticket = self.open_ticket("Deferred work")
+        wrong_lane = self.open_ticket("Marker with a different lane's PID")
+        unassigned = self.open_ticket("Unassigned work")
+        tickets.update_ticket(next_ticket, "Deferred after an earlier attempt.", state="stopped")
+        primary = self.make_lane("exercises", wrong_lane)
+        lane = self.make_lane("exercises-lane2", active, next_ticket)
+        (primary / "run.py").write_text("import time\ntime.sleep(60)\n")
+        (lane / "run.py").symlink_to(primary / "run.py")
+        worker = self.run_lane(lane / "run.py")
+        tickets.write_json(lane / "worker-phase.json",
+                           {"ticket": active, "pid": worker.pid, "phase": "host gate"})
+        tickets.write_json(primary / "worker-phase.json",
+                           {"ticket": wrong_lane, "pid": worker.pid, "phase": "model"})
+
+        summaries = self.board_tickets()
+        self.assertEqual(summaries[active]["queue_activity"],
+                         {"state": "running", "lane": 2, "phase": "host gate"})
+        self.assertEqual(board.ticket_payload(active)["queue_activity"],
+                         summaries[active]["queue_activity"])
+        self.assertEqual(summaries[next_ticket]["queue_activity"],
+                         {"state": "queued", "lane": 2, "phase": None})
+        self.assertEqual(summaries[wrong_lane]["queue_activity"],
+                         {"state": "quiet", "lane": 1, "phase": None})
+        self.assertNotIn("queue_activity", summaries[unassigned])
+
+        worker.terminate()
+        worker.wait(timeout=5)
+        self.assertEqual(self.board_tickets()[active]["queue_activity"],
+                         {"state": "quiet", "lane": 2, "phase": None})
+
+    def test_board_pauses_waiting_members_without_hiding_current_work(self):
+        active = self.open_ticket("Current work")
+        next_ticket = self.open_ticket("Upcoming work")
+        lane = self.make_lane("exercises", active, next_ticket)
+        script = lane / "run.py"
+        script.write_text("import time\ntime.sleep(60)\n")
+        worker = self.run_lane(script)
+        marker = lane / "worker-phase.json"
+        tickets.write_json(marker, {"ticket": active, "pid": worker.pid, "phase": "release"})
+        pause_file = lane.parent / "PAUSED"
+        pause_file.touch()
+
+        summaries = self.board_tickets()
+        self.assertEqual(summaries[active]["queue_activity"]["state"], "running")
+        self.assertEqual(summaries[next_ticket]["queue_activity"]["state"], "paused")
+
+        pause_file.unlink()
+        tickets.write_json(marker, {"ticket": active, "pid": worker.pid, "phase": "usage limit"})
+        tickets.write_json(lane / "usage-limit.json", {"retry_at": time.time() + 3600})
+        worker.terminate()
+        worker.wait(timeout=5)
+        summaries = self.board_tickets()
+        self.assertEqual(summaries[active]["queue_activity"],
+                         {"state": "paused", "lane": 1, "phase": "usage limit"})
+        self.assertEqual(summaries[next_ticket]["queue_activity"],
+                         {"state": "paused", "lane": 1, "phase": None})
 
     def put(self, ticket_id, name, first_line, body="\n## Summary\n- one thing\n"):
         path = tickets.ticket_folder(ticket_id) / name
@@ -457,6 +533,35 @@ class WritersAtOnce(FactoryCase):
 
 
 class Usage(FactoryCase):
+    def test_board_shows_the_account_cap_with_fresh_stale_or_missing_usage(self):
+        lane = self.make_lane("wellness-exercise-3d")
+        policy = lane / "usage-limit-policy.json"
+        status = lane / "usage-limit-status.json"
+        tickets.write_json(policy, {"threshold_percent": 50})
+
+        (missing,) = board.board_payload()["queue_usage_limits"]
+        self.assertEqual(missing["threshold_percent"], 50)
+        self.assertIsNone(missing["sampled_at"])
+
+        now = int(time.time())
+        windows = [
+            {"used_percent": 53, "window_minutes": 300, "resets_at": now + 600},
+            {"used_percent": 9, "window_minutes": 10080, "resets_at": now + 86400},
+        ]
+        tickets.write_json(status, {"checked_at": now, "windows": windows})
+        tickets.write_json(lane / "usage-limit-latch.json", {"at": now, "reason": "usage threshold reached"})
+        (fresh,) = board.board_payload()["queue_usage_limits"]
+        self.assertEqual(fresh["queue"], "wellness-exercise-3d")
+        self.assertEqual(fresh["sampled_at"], now)
+        self.assertEqual(fresh["windows"], windows)
+        self.assertFalse(fresh["stale"])
+        self.assertEqual(fresh["pause_reason"], "usage threshold reached")
+
+        tickets.write_json(status, {"checked_at": now - 180, "windows": windows})
+        (stale,) = board.board_payload()["queue_usage_limits"]
+        self.assertTrue(stale["stale"])
+        self.assertEqual(stale["windows"], windows)
+
     def transcript(self, name, prompt, replies):
         folder = self.claude / "projects" / "-some-project" / "session-1" / "subagents"
         folder.mkdir(parents=True, exist_ok=True)

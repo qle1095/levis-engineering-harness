@@ -4,10 +4,39 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Software Factory</title>
+<script>
+  // Runs before the first paint, so a saved light choice never flashes dark. Blocked storage means dark.
+  try {
+    if (localStorage.getItem("factory-theme") === "light") document.documentElement.dataset.theme = "light";
+  } catch {}
+</script>
 <style>
-  /* Tokens from DESIGN.md. Nothing below uses a colour that is not one of these. */
+  /* Tokens from DESIGN.md. Nothing below uses a colour that is not one of these.
+     Dark is the default. The light theme is chosen with the toggle and kept in localStorage. */
   :root {
-    color-scheme: light dark;
+    color-scheme: dark;
+    --bg: #0b0b0c;
+    --surface: #121214;
+    --raised: #18181b;
+    --border: #232326;
+    --border-strong: #34343a;
+    --text: #ededef;
+    --text-2: #a1a1aa;
+    --text-3: #6c6c76;
+    --accent: #7c8cff;
+    --working: #4c9aff;
+    --waiting: #e5a50a;
+    --stopped: #f85149;
+    --done: #3fb950;
+    --quiet: #6c6c76;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --ease: 120ms ease;
+    /* List columns: Ticket, Pipeline, Round, Cost, Tokens, Time, Model, Updated. */
+    --cols: minmax(320px, 1fr) 208px 56px 64px 64px 56px 96px 64px;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
     --bg: #ffffff;
     --surface: #fafafa;
     --raised: #f4f4f5;
@@ -22,29 +51,6 @@
     --stopped: #d1242f;
     --done: #1a7f37;
     --quiet: #9a9aa3;
-    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
-    --ease: 120ms ease;
-    /* List columns: Ticket, Pipeline, Round, Cost, Tokens, Time, Model, Updated. */
-    --cols: minmax(320px, 1fr) 208px 56px 64px 64px 56px 96px 64px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0b0b0c;
-      --surface: #121214;
-      --raised: #18181b;
-      --border: #232326;
-      --border-strong: #34343a;
-      --text: #ededef;
-      --text-2: #a1a1aa;
-      --text-3: #6c6c76;
-      --accent: #7c8cff;
-      --working: #4c9aff;
-      --waiting: #e5a50a;
-      --stopped: #f85149;
-      --done: #3fb950;
-      --quiet: #6c6c76;
-    }
   }
 
   * { box-sizing: border-box; }
@@ -81,6 +87,9 @@
   .is-stopped { color: var(--stopped); }
   .is-quiet { color: var(--quiet); }
   .is-done { color: var(--done); }
+  .is-running { color: var(--working); }
+  .is-queued, .is-idle { color: var(--quiet); }
+  .is-paused { color: var(--waiting); }
 
   kbd {
     display: inline-block;
@@ -115,7 +124,7 @@
   .live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .live.up { color: var(--done); }
   .live.down { color: var(--stopped); }
-  .help-button {
+  .theme-button, .help-button {
     flex: none;
     width: 24px;
     height: 24px;
@@ -123,7 +132,7 @@
     place-items: center;
     border-radius: 4px;
   }
-  .help-button:hover, .help-button[aria-expanded="true"] { background: var(--raised); }
+  .theme-button:hover, .help-button:hover, .help-button[aria-expanded="true"] { background: var(--raised); }
 
   /* ---- Filter row */
   .filterbar {
@@ -173,6 +182,12 @@
     background: var(--text);
   }
   .segment:focus-visible { outline-offset: -2px; }
+  @media (max-width: 640px) {
+    .filterbar { height: auto; flex-wrap: wrap; gap: 0; }
+    .search { flex-basis: 100%; min-height: 36px; }
+    .segments { max-width: 100%; min-height: 32px; overflow-x: auto; }
+    .segment[aria-selected="true"]::after { bottom: 0; }
+  }
 
   .warning {
     flex: none;
@@ -181,9 +196,16 @@
     color: var(--stopped);
     font-size: 12px;
   }
+  .queue-usage {
+    flex: none;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 12px;
+  }
 
   /* Transitions run only while the pointer is on an element, so a theme change or first paint never animates. */
-  .help-button:hover, .segment:hover, .row:hover, .more:hover, .close:hover .x, .copy:hover, .file:hover {
+  .theme-button:hover, .help-button:hover, .segment:hover, .row:hover, .more:hover, .close:hover .x, .copy:hover, .file:hover {
     transition: background-color var(--ease), color var(--ease);
   }
 
@@ -226,6 +248,7 @@
     color: var(--text-2);
   }
   .group-head .n { font: 400 12px var(--mono); color: var(--text-3); }
+  .group-head.is-running { color: var(--working); font-weight: 600; background: var(--surface); }
 
   .row {
     position: relative;
@@ -238,6 +261,7 @@
     scroll-margin-top: 64px;
   }
   .row:hover { background: var(--surface); }
+  .row.has-review-status { height: auto; min-height: 52px; }
   .row.selected { background: var(--raised); }
   .row.selected::before {
     content: "";
@@ -255,6 +279,10 @@
   .line1 { display: flex; align-items: center; gap: 8px; min-width: 0; line-height: 19px; }
   .line1 .title { font-weight: 500; }
   .line2 { padding-left: 20px; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .review-status { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+  .ticket .review-status { padding-left: 20px; }
+  .pane-body > .review-status { margin: 0 16px; }
+  .review-status .reason { color: var(--text-2); }
   .glyph { flex: none; display: block; }
 
   .pipe { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -273,8 +301,8 @@
   .pn-ring { fill: none; stroke: currentColor; stroke-width: 1; stroke-opacity: 0.6; }
   .pl-reached { stroke: var(--text-2); stroke-width: 1; }
   .pl-ahead { stroke: var(--border); stroke-width: 1; }
-  .is-working .pn-ring { animation: pulse 2s ease-in-out infinite; }
-  .is-working.glyph { animation: spin 1s linear infinite; }
+  :is(.is-working, .is-running) .pn-ring { animation: pulse 2s ease-in-out infinite; }
+  :is(.is-working, .is-running).glyph { animation: spin 1s linear infinite; }
   @keyframes pulse { 50% { opacity: 0.2; } }
   @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -550,6 +578,9 @@
   <span class="home cut" id="home"></span>
   <span class="counts" id="counts"></span>
   <span class="live" id="live">connecting</span>
+  <button class="theme-button" id="theme-button" type="button">
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1.25 A4.75 4.75 0 0 1 6 10.75 Z" fill="currentColor"/></svg>
+  </button>
   <button class="help-button mono" id="help-button" type="button" aria-expanded="false" aria-controls="help" title="Help">?</button>
 </header>
 <div class="filterbar">
@@ -560,6 +591,7 @@
   <div class="segments" id="segments" role="tablist" aria-label="Show"></div>
 </div>
 <div class="warning" id="warning" hidden></div>
+<div class="queue-usage" id="queue-usage" hidden></div>
 <div class="main">
   <div class="list" id="list"></div>
   <aside class="pane" id="pane" aria-label="Ticket detail" hidden></aside>
@@ -574,6 +606,10 @@
 
   const STAGES = ["intake", "research", "verification", "build", "review", "done"];
   const STATES = {
+    running: { word: "Running", means: "A queue worker is running this ticket." },
+    queued: { word: "Queued", means: "Waiting for a queue worker." },
+    paused: { word: "Paused", means: "Waiting for its lane to resume." },
+    idle: { word: "Idle", means: "Its lane has no live queue worker." },
     working: { word: "Working", means: "A sub-agent is on it." },
     waiting: { word: "Waiting on you", means: "A question for you is in the chat." },
     stopped: { word: "Stopped", means: "The line cannot continue without you." },
@@ -582,11 +618,16 @@
   };
   // Groups in the order Levi reads them. A state's position in its list is its sort order.
   const GROUPS = [
+    { key: "running", name: "Running now", states: ["running"] },
     { key: "needs", name: "Needs you", states: ["stopped", "waiting"] },
-    { key: "running", name: "Running", states: ["working", "quiet"] },
+    { key: "queue", name: "Queue", states: ["queued", "paused", "idle"] },
+    { key: "progress", name: "In progress", states: ["working", "quiet"] },
     { key: "done", name: "Done", states: ["done"] },
   ];
-  const SEGMENTS = [{ key: "all", name: "All" }, ...GROUPS];
+  const SEGMENTS = [
+    { key: "all", name: "All" },
+    ...GROUPS.map((group) => group.key === "running" ? { ...group, name: "Running" } : group),
+  ];
   const TABS = [
     { key: "activity", name: "Activity" },
     { key: "files", name: "Files" },
@@ -662,10 +703,22 @@
   // ---- Formatting
 
   function money(usd) {
-    return "$" + Number(usd).toFixed(2);
+    return usd == null ? "" : "$" + Number(usd).toFixed(2);
+  }
+
+  function usageCost(usage) {
+    if (!usage || usage.cost_usd == null || usage.unpriced.length) return "";
+    return (usage.estimated || usage.provider === "codex" ? "≈" : "") + money(usage.cost_usd);
+  }
+
+  function usageCostTitle(usage) {
+    if (!usage) return "";
+    if (usage.cost_usd == null || usage.unpriced.length) return "API cost unavailable";
+    return usage.estimated || usage.provider === "codex" ? "Estimated API cost" : "API list price";
   }
 
   function tokenCount(tokens) {
+    if (tokens == null) return "";
     if (tokens >= 1e6) return (tokens / 1e6).toFixed(1) + "M";
     if (tokens >= 1e3) return Math.round(tokens / 1e3) + "k";
     return String(tokens);
@@ -723,6 +776,9 @@
 
   // The ticket file says "working" until someone writes otherwise, so a silent one is shown as quiet.
   function shownState(ticket) {
+    const activity = ticket.queue_activity;
+    if (ticket.state === "waiting" && activity?.state !== "running") return "waiting";
+    if (activity) return activity.state === "quiet" ? "idle" : activity.state;
     const silentFor = Date.now() - new Date(ticket.updated).getTime();
     return ticket.state === "working" && silentFor > QUIET_MS ? "quiet" : ticket.state;
   }
@@ -731,6 +787,10 @@
     const state = shownState(ticket);
     if (state === "quiet") return "Quiet " + since(ticket.updated);
     return (STATES[state] || { word: state }).word;
+  }
+
+  function currentPhase(ticket) {
+    return ticket.queue_activity?.phase || ticket.stage;
   }
 
   // How long the ticket has been on the line. A done ticket stops at its last update.
@@ -768,12 +828,12 @@
   function stateGlyph(state) {
     const node = svg("svg", { width: 12, height: 12, viewBox: "0 0 12 12", class: "glyph is-" + state, "aria-hidden": "true" });
     const stroke = { fill: "none", stroke: "currentColor", "stroke-width": 1.5 };
-    if (state === "working") {
+    if (state === "working" || state === "running") {
       node.append(
         svg("circle", { cx: 6, cy: 6, r: 4.75, ...stroke, "stroke-opacity": 0.3 }),
         svg("path", { d: "M6 1.25 A4.75 4.75 0 0 1 10.75 6", ...stroke, "stroke-linecap": "round" })
       );
-    } else if (state === "waiting") {
+    } else if (state === "waiting" || state === "paused") {
       node.append(svg("circle", { cx: 6, cy: 6, r: 4.75, ...stroke }), svg("circle", { cx: 6, cy: 6, r: 2, fill: "currentColor" }));
     } else if (state === "stopped") {
       node.append(svg("rect", { x: 2, y: 2, width: 8, height: 8, rx: 2, fill: "currentColor" }));
@@ -859,7 +919,8 @@
   function matchesFilter(ticket) {
     const text = view.filter.trim().toLowerCase();
     if (!text) return true;
-    return [ticket.title, ticket.id, ticket.target, ticket.kind, ticket.stage]
+    return [ticket.title, ticket.id, ticket.target, ticket.kind, ticket.stage, currentPhase(ticket), stateWords(ticket),
+      reviewWords(ticket), ticket.review_status?.reason]
       .some((field) => (field || "").toLowerCase().includes(text));
   }
 
@@ -891,13 +952,17 @@
 
   function countsOf(tickets) {
     const states = tickets.map(shownState);
+    const groups = Object.fromEntries(GROUPS.map((group) => [
+      group.key, states.filter((state) => group.states.includes(state)).length,
+    ]));
     const today = tickets.filter((t) => t.stage !== "done" || isToday(t.updated));
+    const usageToday = today.filter((t) => t.usage).map((t) => t.usage);
     return {
-      needs: states.filter((s) => s === "stopped" || s === "waiting").length,
-      running: states.filter((s) => s === "working" || s === "quiet").length,
-      done: states.filter((s) => s === "done").length,
+      ...groups,
       doneToday: tickets.filter((t) => shownState(t) === "done" && isToday(t.updated)).length,
-      costToday: today.reduce((sum, t) => sum + (t.usage ? t.usage.cost_usd : 0), 0),
+      costToday: !usageToday.length || usageToday.some((usage) => usage.cost_usd == null) ? null :
+        usageToday.reduce((sum, usage) => sum + usage.cost_usd, 0),
+      estimatedToday: usageToday.some((usage) => usage.estimated),
     };
   }
 
@@ -913,11 +978,13 @@
     path.dir = "ltr";
     home.replaceChildren(path);
     home.title = view.board.home;
-    const cost = el("span", counts.costToday ? "" : "zero", money(counts.costToday));
-    cost.title = "API list price of the sub-agents on today's tickets";
+    const cost = valueOrDash("span", counts.costToday ? "" : "zero",
+      counts.costToday == null ? "" : (counts.estimatedToday ? "≈" : "") + money(counts.costToday));
+    cost.title = counts.costToday == null ? "API cost unavailable for today’s tickets" :
+      (counts.estimatedToday ? "Estimated API cost" : "API list price") + " for today’s tickets";
     const parts = [
       countText(counts.needs, "need you", "need", "Waiting on you or stopped"),
-      countText(counts.running, "running", "", "Working or quiet"),
+      countText(counts.running, "running", "is-running", "Tickets with a live queue worker"),
       countText(counts.doneToday, "done today", "", "Accepted today"),
       cost,
     ];
@@ -927,7 +994,7 @@
   }
 
   function renderSegments(counts) {
-    const numbers = { all: view.board.tickets.length, needs: counts.needs, running: counts.running, done: counts.done };
+    const numbers = { ...counts, all: view.board.tickets.length };
     $("segments").replaceChildren(...SEGMENTS.map((segment) => {
       const node = button("segment", segment.name, () => chooseSegment(segment.key));
       node.setAttribute("role", "tab");
@@ -942,6 +1009,29 @@
     const text = view.error || unreadable;
     $("warning").hidden = !text;
     $("warning").textContent = text;
+  }
+
+  function renderQueueUsage() {
+    const limits = view.board.queue_usage_limits || [];
+    const container = $("queue-usage");
+    container.hidden = !limits.length;
+    container.replaceChildren(...limits.map((limit) => {
+      const parts = [limit.queue + " · Codex account", "Pause threshold " + limit.threshold_percent + "%"];
+      if (limit.pause_reason) parts.push("Paused (" + limit.pause_reason + ")");
+      if (limit.sampled_at == null) {
+        parts.push("Usage reading unavailable");
+      } else {
+        const windows = limit.windows.map((window) => {
+          const minutes = window.window_minutes;
+          const period = minutes % 1440 === 0 ? minutes / 1440 + "d" :
+            minutes % 60 === 0 ? minutes / 60 + "h" : minutes + "m";
+          return window.used_percent + "% used (" + period + " window)";
+        });
+        const sampledAt = new Date(limit.sampled_at * 1000).toISOString();
+        parts.push(...windows, (limit.stale ? "Stale reading from " : "Measured ") + dateAndClock(sampledAt));
+      }
+      return el("div", "", parts.join(" · "));
+    }));
   }
 
   function setLive(up) {
@@ -970,11 +1060,16 @@
   }
 
   // Line 2: why it needs a look, then kind, repo, and the latest note. Working and done say so with the glyph and group.
-  const STATE_WORD_IN_ROW = ["waiting", "stopped", "quiet"];
+  const STATE_WORD_IN_ROW = ["waiting", "stopped", "quiet", "queued", "paused", "idle"];
   function ticketMeta(ticket) {
     const line = el("div", "line2 cut");
     const state = shownState(ticket);
-    const facts = [ticket.kind, ticket.target ? folderName(ticket.target) : "", ticket.last_note].filter(Boolean);
+    const lane = ticket.queue_activity?.lane;
+    const supersededRetry = ticket.review_status?.verdict === "ACCEPT"
+      && ticket.last_note?.startsWith("Recovery attempts ended before acceptance.");
+    const note = supersededRetry || ticket.last_note === ticket.review_status?.reason ? "" : ticket.last_note;
+    const facts = [lane ? "Lane " + lane : "", ticket.kind, ticket.target ? folderName(ticket.target) : "",
+      note].filter(Boolean);
     if (STATE_WORD_IN_ROW.includes(state)) {
       line.append(el("span", "is-" + state, stateWords(ticket)));
       if (facts.length) line.append(" · ");
@@ -983,18 +1078,38 @@
     return line;
   }
 
+  function reviewWords(ticket) {
+    const review = ticket.review_status;
+    if (!review) return "";
+    return [review.verdict ? "Review " + review.verdict : "", review.status].filter(Boolean).join(" · ");
+  }
+
+  function reviewStatus(ticket) {
+    const line = el("div", "review-status");
+    line.append(el("span", "", reviewWords(ticket)));
+    if (ticket.review_status.reason) {
+      line.append(" · ", el("span", "reason", ticket.review_status.reason));
+    }
+    return line;
+  }
+
   function ticketCell(ticket) {
     const cell = el("span", "ticket c-ticket");
     const first = el("span", "line1");
     first.append(stateGlyph(shownState(ticket)), el("span", "title cut", ticket.title));
-    cell.append(first, ticketMeta(ticket));
+    cell.append(first);
+    if (ticket.review_status) cell.append(reviewStatus(ticket));
+    cell.append(ticketMeta(ticket));
     cell.title = ticket.title;
     return cell;
   }
 
   function pipelineCell(ticket) {
     const cell = el("span", "pipe c-pipe");
-    cell.append(rowPipeline(ticket), el("span", "stage-name cut", ticket.stage));
+    const phase = currentPhase(ticket);
+    const label = el("span", "stage-name cut", phase);
+    label.title = phase;
+    cell.append(rowPipeline(ticket), label);
     return cell;
   }
 
@@ -1010,11 +1125,12 @@
     const node = button("row", undefined, () => openTicket(ticket.id));
     node.dataset.id = ticket.id;
     node.classList.toggle("selected", ticket.id === view.cursorId);
+    node.classList.toggle("has-review-status", Boolean(ticket.review_status));
     node.append(
       ticketCell(ticket),
       pipelineCell(ticket),
       dataCell("round", roundText(ticket)),
-      dataCell("cost", usage ? money(usage.cost_usd) : ""),
+      dataCell("cost", usageCost(usage), usageCostTitle(usage)),
       dataCell("tokens", usage ? tokenCount(usage.tokens) : ""),
       dataCell("time", timeOnLine(ticket)),
       dataCell("model", modelText(usage), usage ? usage.models.join(", ") : ""),
@@ -1025,7 +1141,7 @@
 
   function groupSection({ group, tickets, shown }) {
     const section = el("section");
-    const head = el("div", "group-head", group.name);
+    const head = el("div", "group-head" + (group.key === "running" ? " is-running" : ""), group.name);
     head.append(el("span", "n", String(tickets.length)));
     section.append(head, ...shown.map(row));
     if (shown.length < tickets.length) {
@@ -1069,6 +1185,7 @@
     renderTopBar(counts);
     renderSegments(counts);
     renderWarning();
+    renderQueueUsage();
     renderList();
   }
 
@@ -1126,13 +1243,15 @@
 
   function facts(ticket) {
     const usage = ticket.usage;
+    const activity = ticket.queue_activity;
     const list = el("dl", "facts");
     list.append(
       fact("State", stateValue(ticket)),
+      ...(activity ? [fact("Lane", String(activity.lane)), fact("Phase", activity.phase)] : []),
       fact("Stage", ticket.stage),
       fact("Kind", ticket.kind, ticket.kind ? "" : "Intake has not decided the kind yet"),
       fact("Round", roundText(ticket), "One round is one pass of build, gate, review"),
-      fact("Cost", usage ? money(usage.cost_usd) : "", "API list price of this ticket's sub-agents"),
+      fact("Cost", usageCost(usage), usageCostTitle(usage)),
       fact("Tokens", usage ? tokenCount(usage.tokens) : ""),
       fact("Time", timeOnLine(ticket), "Time on the line since the ticket opened"),
       fact("Model", modelText(usage), usage ? usage.models.join(", ") : ""),
@@ -1281,7 +1400,7 @@
   }
 
   function inputTokens(tokens) {
-    return tokens.input + tokens.cache_read + tokens.cache_write_5m + tokens.cache_write_1h;
+    return tokens.input + tokens.cache_read + tokens.cache_write_5m + tokens.cache_write_1h + (tokens.cache_write || 0);
   }
 
   function agentDuration(agent) {
@@ -1303,7 +1422,7 @@
     const body = el("div", "tab-body");
     const usage = ticket.usage;
     if (!usage || !usage.agents.length) {
-      body.append(el("p", "note", "No sub-agent usage yet. It shows once a sub-agent whose brief starts with the ticket folder line has run."));
+      body.append(el("p", "note", "No sub-agent usage yet. It appears after a linked Codex sub-agent or a Claude Code sub-agent with the ticket folder in its brief runs."));
       return body;
     }
     const table = el("table", "table agents");
@@ -1315,26 +1434,30 @@
     const total = { input: 0, output: 0, ms: 0 };
     usage.agents.forEach((agent) => {
       const ms = agentDuration(agent);
+      const recorded = agent.tokens_recorded !== false;
       total.input += inputTokens(agent.tokens);
       total.output += agent.tokens.output;
       total.ms += ms;
       table.append(agentRow([
         [agent.label, false, agent.label],
         [agent.model ? shortModel(agent.model) : "", false, agent.model],
-        [tokenCount(inputTokens(agent.tokens)), true, "Input, cache reads, and cache writes"],
-        [tokenCount(agent.tokens.output), true],
-        [agent.unpriced.length ? "" : money(agent.cost_usd), true, agent.unpriced.length ? "No price for this model" : ""],
+        [recorded ? tokenCount(inputTokens(agent.tokens)) : "", true,
+          "Input includes " + tokenCount(agent.tokens.cache_read) + " cache reads"],
+        [recorded ? tokenCount(agent.tokens.output) : "", true,
+          agent.reasoning_output_tokens ? "Output includes " + tokenCount(agent.reasoning_output_tokens) + " reasoning tokens" : ""],
+        [usageCost(agent), true, usageCostTitle(agent)],
         [ms ? duration(ms) : "", true],
       ]));
     });
     table.append(agentRow([
-      ["Total"], [null], [tokenCount(total.input), true], [tokenCount(total.output), true],
-      [money(usage.cost_usd), true], [total.ms ? duration(total.ms) : "", true],
+      ["Total"], [null], [usage.tokens == null ? "" : tokenCount(total.input), true],
+      [usage.tokens == null ? "" : tokenCount(total.output), true],
+      [usageCost(usage), true, usageCostTitle(usage)], [total.ms ? duration(total.ms) : "", true],
     ], "total"));
-    const unpriced = usage.unpriced.length ? " No price is listed for " + usage.unpriced.join(", ") + "." : "";
+    const unpriced = usage.unpriced.length ? " API cost is unavailable for " + usage.unpriced.join(", ") + "." : "";
     body.append(table, el("p", "fine",
-      "Cost is the API list price of the sub-agents. The orchestrator chat is not counted. " +
-      "On a subscription it is relative spend, not a bill." + unpriced));
+      "Costs cover sub-agents only. Claude uses API list prices. Codex uses estimated Standard API costs. " +
+      "Subscription charges come from your provider." + unpriced));
     return body;
   }
 
@@ -1369,7 +1492,9 @@
     // Keep the reader's place when the same ticket redraws; start at the top for a new one.
     const scroll = oldBody && pane.dataset.id === summary.id ? oldBody.scrollTop : 0;
     const body = el("div", "pane-body");
-    body.append(facts(summary), bigPipeline(summary), tabBar(loaded), tabContent(loaded));
+    body.append(facts(summary));
+    if (summary.review_status) body.append(reviewStatus(summary));
+    body.append(bigPipeline(summary), tabBar(loaded), tabContent(loaded));
     pane.replaceChildren(paneHeader(summary), body, paneFooter(summary));
     body.scrollTop = scroll;
     pane.dataset.id = summary.id;
@@ -1491,7 +1616,8 @@
 
   // What, in the summary, means the pane's full ticket is out of date.
   function detailKey(ticket) {
-    return [ticket.updated, ticket.usage ? ticket.usage.tokens : 0, JSON.stringify(ticket.round_results)].join("|");
+    const { agents, ...usage } = ticket.usage || {};
+    return JSON.stringify([ticket.updated, usage, ticket.round_results, ticket.queue_activity, ticket.review_status]);
   }
 
   // The pane refetches only when its own ticket changed, so reading it is not interrupted.
@@ -1596,6 +1722,28 @@
     const help = $("help");
     help.hidden = !open;
     $("help-button").setAttribute("aria-expanded", String(open));
+  }
+
+  function isLight() {
+    return document.documentElement.dataset.theme === "light";
+  }
+
+  // The button's name says what a click does.
+  function labelThemeButton() {
+    const label = isLight() ? "Switch to dark theme" : "Switch to light theme";
+    $("theme-button").title = label;
+    $("theme-button").setAttribute("aria-label", label);
+  }
+
+  function toggleTheme() {
+    const light = !isLight();
+    if (light) document.documentElement.dataset.theme = "light";
+    else delete document.documentElement.dataset.theme;
+    labelThemeButton();
+    // Blocked storage only means the choice is not remembered.
+    try {
+      localStorage.setItem("factory-theme", light ? "light" : "dark");
+    } catch {}
   }
 
   function onKey(event) {
@@ -1705,6 +1853,8 @@
       renderList();
     });
     $("help-button").addEventListener("click", () => toggleHelp($("help").hidden));
+    labelThemeButton();
+    $("theme-button").addEventListener("click", toggleTheme);
     document.addEventListener("keydown", onKey);
     poll();
     setInterval(poll, POLL_MS);

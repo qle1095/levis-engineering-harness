@@ -123,11 +123,35 @@ def read_ticket(ticket_id):
 
 def write_ticket(ticket):
     # Write to a file of its own, then swap it in, so the board never reads half a ticket.
-    folder = ticket_folder(ticket["id"])
-    handle, scratch = tempfile.mkstemp(dir=str(folder), prefix="ticket-", suffix=".tmp")
+    write_json(ticket_folder(ticket["id"]) / "ticket.json", ticket)
+
+
+def write_json(path, data):
+    handle, scratch = tempfile.mkstemp(dir=path.parent, prefix=path.stem + "-", suffix=".tmp")
     with os.fdopen(handle, "w", encoding="utf-8") as out:
-        out.write(json.dumps(ticket, indent=2) + "\n")
-    os.replace(scratch, folder / "ticket.json")
+        out.write(json.dumps(data, indent=2) + "\n")
+    os.replace(scratch, path)
+
+
+def codex_links():
+    path = factory_home() / "codex-links.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def link_codex_agent(ticket_id, thread_id):
+    with open(factory_home() / "codex-links.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        links = codex_links()
+        owner = links.get(thread_id)
+        if owner == ticket_id:
+            return
+        if owner is not None:
+            raise FactoryError("Codex thread is already linked to ticket %s" % owner)
+        links[thread_id] = ticket_id
+        write_json(factory_home() / "codex-links.json", links)
 
 
 @contextmanager
@@ -437,7 +461,15 @@ def start_round(ticket):
     round_folder(ticket).mkdir(exist_ok=True)
 
 
-def apply_move(ticket, stage):
+def apply_move(ticket, stage, closed=False):
+    if closed:
+        # Levi closed it off the usual path (already on main, or made moot). His words must be saved first.
+        if stage != "done":
+            raise FactoryError("refused: --closed only moves a ticket to done.")
+        if not (ticket_folder(ticket["id"]) / "levi.md").is_file():
+            raise FactoryError("refused: --closed needs Levi's words in levi.md first. Save them with `levi`.")
+        ticket["stage"] = stage
+        return
     check_move(ticket, stage)
     if stage == "build":
         start_round(ticket)
@@ -447,7 +479,7 @@ def apply_move(ticket, stage):
     ticket["stage"] = stage
 
 
-def update_ticket(ticket_id, note, stage=None, state=None, kind=None, title=None, target=None, more_rounds=False):
+def update_ticket(ticket_id, note, stage=None, state=None, kind=None, title=None, target=None, more_rounds=False, closed=False):
     note = one_line(note, "note")
     if stage == "done" and state:
         raise FactoryError("a done ticket cannot also be %s" % state)
@@ -462,7 +494,7 @@ def update_ticket(ticket_id, note, stage=None, state=None, kind=None, title=None
         if more_rounds:
             ticket["round_limit"] = round_limit(ticket) + ROUND_LIMIT
         if stage and stage != ticket["stage"]:
-            apply_move(ticket, stage)
+            apply_move(ticket, stage, closed)
         # An update means someone is working, unless the caller says the ticket is waiting or stopped.
         ticket["state"] = "done" if ticket["stage"] == "done" else (state or "working")
         append_update(ticket, note)

@@ -1,4 +1,4 @@
-"""Usage: each ticket's model, tokens, and cost, read from Claude Code's sub-agent transcripts.
+"""Usage: each ticket's model, tokens, and cost, read from Claude Code and Codex sub-agent transcripts.
 
 Claude Code writes each sub-agent's messages, with the model and token counts, to
 <config>/projects/<project>/<session>/subagents/agent-<id>.jsonl. That layout is not a
@@ -12,7 +12,8 @@ import threading
 import time
 from pathlib import Path
 
-from tickets import TICKET_ID, FactoryError
+import codex_rollouts
+from tickets import TICKET_ID, FactoryError, codex_links
 
 PRICES_FILE = Path(__file__).with_name("prices.json")
 # A brief that starts with this line ties the sub-agent's transcript to its ticket.
@@ -138,11 +139,11 @@ class UsageIndex:
 
     def __init__(self):
         self.files = {}  # path -> {"ticket": id or None, "stamp": (mtime, size), "agent": {...}}
+        self.codex_files = {}
         self.scanned_at = 0.0
         self.lock = threading.Lock()
 
-    def scan(self):
-        prices = load_prices()
+    def scan_claude(self, prices):
         for path in transcripts():
             known = self.files.get(path)
             if known is None:
@@ -155,24 +156,70 @@ class UsageIndex:
             if stamp != known["stamp"]:
                 known["agent"], known["stamp"] = read_agent(path, prices), stamp
 
-    def by_ticket(self, max_age=0):
+    def scan_codex(self, prices):
+        links = codex_links()
+        files = {}
+        if not links:
+            return files
+        for path in codex_rollouts.rollouts():
+            thread_id = codex_rollouts.rollout_thread(path)
+            if thread_id not in links or thread_id in files:
+                continue
+            try:
+                stat = path.stat()
+                stamp = (path, stat.st_mtime_ns, stat.st_size)
+                previous = self.codex_files.get(thread_id)
+                if previous and previous[0] == stamp:
+                    agent = previous[2]
+                else:
+                    agent = codex_rollouts.read_agent(path, thread_id, prices)
+            except FileNotFoundError:
+                continue  # Codex can archive a rollout while we scan.
+            if agent:
+                files[thread_id] = (stamp, links[thread_id], agent)
+        return files
+
+    def agents_by_ticket(self, max_age=0, include_codex=True):
+        claude, codex = {}, {}
         with self.lock:
             if time.time() - self.scanned_at >= max_age:
-                self.scan()
+                prices = load_prices()
+                self.scan_claude(prices)
+                if include_codex:
+                    self.codex_files = self.scan_codex(prices["codex"])
                 self.scanned_at = time.time()
-            grouped = {}
             for known in self.files.values():
                 if known["agent"]:
-                    grouped.setdefault(known["ticket"], []).append(known["agent"])
-        return {ticket: summarize_usage(agents) for ticket, agents in grouped.items()}
+                    claude.setdefault(known["ticket"], []).append(known["agent"])
+            if include_codex:
+                for _, ticket_id, agent in self.codex_files.values():
+                    codex.setdefault(ticket_id, []).append(agent)
+        return claude, codex
+
+    def by_ticket(self, max_age=0, include_codex=True):
+        claude, codex = self.agents_by_ticket(max_age, include_codex)
+        return {
+            ticket: summarize_usage(claude.get(ticket, []) + codex.get(ticket, []))
+            for ticket in claude.keys() | codex.keys()
+        }
 
 
-def summarize_usage(agents):
+def summarize_usage(agents, complete_cost=False):
     agents = sorted(agents, key=lambda agent: agent["started"] or "")
+    unpriced = sorted({model for agent in agents for model in agent["unpriced"]})
+    has_codex = any(agent.get("provider") == "codex" for agent in agents)
+    has_unknown_cost = any(agent["cost_usd"] is None for agent in agents)
+    cost = None if has_unknown_cost or (unpriced and (complete_cost or has_codex)) else round(
+        sum(agent["cost_usd"] for agent in agents), 2
+    )
+    models = {model for agent in agents for model in agent.get("models", [agent["model"]]) if model}
     return {
-        "cost_usd": round(sum(agent["cost_usd"] for agent in agents), 2),
-        "tokens": sum(sum(agent["tokens"].values()) for agent in agents),
-        "models": sorted({agent["model"] for agent in agents if agent["model"]}),
-        "unpriced": sorted({model for agent in agents for model in agent["unpriced"]}),
+        "cost_usd": cost,
+        "estimated": has_codex,
+        "updated": max((agent["ended"] or "" for agent in agents), default=""),
+        "tokens": sum(sum(agent["tokens"].values()) for agent in agents)
+                  if all(agent.get("tokens_recorded", True) for agent in agents) else None,
+        "models": sorted(models),
+        "unpriced": unpriced,
         "agents": agents,
     }

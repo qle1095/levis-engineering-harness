@@ -44,6 +44,7 @@ python3 <board>/factory.py update <id> --note "what just happened and what happe
 | `--target` | a path | When the target was not known at intake |
 | `--title` | a few words | When the first title turned out wrong |
 | `--more-rounds` | | When the ticket hit the round limit and Levi said to keep going |
+| `--closed` | | With `--stage done`, when Levi closed the ticket off the usual path (already on main, or made moot). Save his words with `levi` first |
 
 - `--note` is required. One or two plain sentences Levi can read without the chat. "Reviewer rejected: the retry test passes even with retries off. Back to the implementer." Not "Turn 4 complete."
 - An update without `--state` shows the ticket as working. So after Levi answers, the next update clears `waiting` on its own.
@@ -153,17 +154,17 @@ You write none of these yourself. The script writes its own, and each sub-agent 
 
 ## Cost, tokens, and model
 
-The board shows what each ticket has cost so far, the tokens used, the time on the line, and the model. Open a ticket to see one row per sub-agent.
+The board shows model, tokens, and API cost for each ticket. Open the Agents tab to see the sub-agent rows. Claude Code usage is matched by the ticket folder line at the start of the agent's brief.
 
-You do nothing to record it. Claude Code writes each sub-agent's model and token counts to its transcript. The board finds the transcripts whose brief starts with the ticket folder line and prices them from `prices.json` beside `factory.py`.
+For Codex runs, link each sub-agent's thread UUID to its ticket as soon as its rollout is available. Use the UUID from the agent handle if it supplies one, or match the rollout's recorded parent thread and agent path under `$CODEX_HOME/sessions` (default `~/.codex/sessions`). For archived rollouts, look under `archived_sessions`.
 
-Know what the number is:
+```bash
+python3 <board>/factory.py link-agent <ticket-id> --thread-id <codex-sub-agent-uuid>
+```
 
-- It is the API list price of the sub-agents. On a subscription it shows relative spend, not a bill.
-- The orchestrator chat is not counted.
-- It needs Claude Code. In a harness that does not write those transcripts, the board shows no cost.
-- A model missing from `prices.json` shows as having no price. Add it there.
-- When a ticket is marked done, its totals are saved in the ticket, because Claude Code deletes old transcripts.
+Run the same command for completed tickets. Each thread belongs to one ticket, and linking it to the same ticket again is safe. The board reads linked Codex rollouts as they update, and preserves Claude Code totals when a ticket is marked done.
+
+The `≈` symbol marks a Codex Standard API cost estimate. The estimate uses the per-request prices in `prices.json`, including the long-context rate where applicable. Subscription charges follow the provider's plan. The board shows a dash when the price or usage is unavailable.
 
 ## Tests
 

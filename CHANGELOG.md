@@ -1,8 +1,18 @@
 # Changelog
 
+## 2026-11-23
+
+Added `verify-exercise-motion` for anatomical 3D exercise pilots, with a reproducible before-and-after mesh check.
+
+The software factory board shows model, tokens, and estimated Standard API cost for Codex sub-agents linked with `factory.py link-agent`. Linking also works for completed tickets.
+
 ## 2026-11-21
 
 STANDARDS now say a test written so that a test exists is a defect, and list the kinds: a constant compared with itself, a test of the test's own cases or fakes, a mock echo, a count with no rule, matching a source file's current text, and the rest. Filler is deleted when found. In `software-factory` the verifier names no test without a way the change can go wrong, the implementer writes the plan's tests and no others, and the reviewer treats a filler test as a finding.
+
+## 2026-11-20
+
+The software factory board is now dark by default, even when the system is set to light. A toggle left of `?` in the top bar switches to light and back, and the browser remembers the choice. The saved theme is applied before the first paint, so a reload does not flash.
 
 ## 2026-11-19
 

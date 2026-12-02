@@ -1,2 +1,5 @@
 challenges/
 __pycache__/
+
+# Apps worked on with this harness. Each is its own git repo.
+my-wellness-coach/

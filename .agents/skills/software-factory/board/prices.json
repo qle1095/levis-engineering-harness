@@ -1,5 +1,5 @@
 {
-  "note": "US dollars per million tokens, Anthropic API list prices, checked 2026-11-03. Edit when prices change. A model that is not listed shows on the board as having no price.",
+  "note": "API prices in US dollars per million tokens. Anthropic checked 2026-11-03, Codex Standard checked 2026-11-23. Edit when prices change. A model that is not listed shows on the board as having no price.",
   "cache_write_5m_multiplier": 1.25,
   "cache_write_1h_multiplier": 2.0,
   "models": {
@@ -7,5 +7,13 @@
     "claude-opus-5-5": { "input": 4.0, "output": 20.0, "cache_read": 0.2 },
     "claude-sonnet-5-5": { "input": 2.0, "output": 10.0, "cache_read": 0.1 },
     "claude-haiku-5-5": { "input": 0.1, "output": 0.5, "cache_read": 0.01 }
+  },
+  "codex": {
+    "gpt-6.2-sol": {
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "long_input_threshold": 272000,
+      "standard": { "input": 2.0, "output": 10.0, "cache_read": 0.10 },
+      "long": { "input": 4.0, "output": 15.0, "cache_read": 0.20 }
+    }
   }
 }

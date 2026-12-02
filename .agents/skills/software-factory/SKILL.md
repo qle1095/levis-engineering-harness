@@ -63,7 +63,7 @@ Round: <N>
 Task: <only what this spawn needs that no file holds>
 ```
 
-- **The first line is exact.** Copy it from what the ticket printed when it opened. The board finds the sub-agent's model, tokens, and cost by it.
+- **The first line is exact.** Copy it from what the ticket printed when it opened. The board uses it to find Claude Code usage. For Codex runs, link each sub-agent thread to the ticket as soon as its rollout is available. See [Cost, tokens, and model](commands.md#cost-tokens-and-model).
 - **Round** is for the implementer and the reviewer. Leave it out for the others.
 - **Task** is one or two lines: the scout's question, or "research" or "plan" for the researcher. Leave it out when the role file says everything.
 - Do not paste a file's content into a brief. Do not summarize one agent's result for the next. Name nothing but paths.

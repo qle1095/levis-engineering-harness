@@ -1,0 +1,35 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "lumi-redesign",
+      "runtimeExecutable": "/private/tmp/claude-502/-Users-lle--claude-spares-spare-S5caT4/fec37949-3ca3-49a0-aecb-0f30d6d932ed/scratchpad/lumi-redesign-dev.sh",
+      "runtimeArgs": [],
+      "port": 3391
+    },
+    {
+      "name": "lumi-main",
+      "runtimeExecutable": "/private/tmp/claude-502/-Users-lle--claude-spares-spare-S5caT4/fec37949-3ca3-49a0-aecb-0f30d6d932ed/scratchpad/lumi-main-dev.sh",
+      "runtimeArgs": [],
+      "port": 3392
+    },
+    {
+      "name": "lumi-sim",
+      "runtimeExecutable": "/private/tmp/claude-502/-Users-lle--claude-spares-spare-S5caT4/fec37949-3ca3-49a0-aecb-0f30d6d932ed/scratchpad/lumi-sim.sh",
+      "runtimeArgs": [],
+      "port": 3398
+    },
+    {
+      "name": "lumi-final",
+      "runtimeExecutable": "/private/tmp/claude-502/-Users-lle-code-levis-engineering-harness/fec37949-3ca3-49a0-aecb-0f30d6d932ed/scratchpad/lumi-final.sh",
+      "runtimeArgs": [],
+      "port": 3399
+    },
+    {
+      "name": "cat-call",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/Users/lle/code/cat-call", "start"],
+      "port": 4321
+    }
+  ]
+}

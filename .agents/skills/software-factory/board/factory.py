@@ -6,6 +6,7 @@
     levi     save what Levi said, in his words
     red      before the first build, confirm the red checks fail
     gate     run the ticket's checks and move it on the result
+    link-agent  link a Codex sub-agent rollout to a ticket
     status   the ticket's stage and what every file in its folder says
     list     every ticket
     serve    run the live board
@@ -17,6 +18,7 @@ import argparse
 import sys
 
 import board
+import codex_rollouts
 import tickets
 from tickets import FactoryError
 from usage import UsageIndex
@@ -46,6 +48,7 @@ def build_parser():
     update.add_argument("--title", help="rename the ticket")
     update.add_argument("--target", help="set the codebase once it is known")
     update.add_argument("--more-rounds", action="store_true", help="Levi said to keep going past the round limit")
+    update.add_argument("--closed", action="store_true", help="with --stage done: Levi closed it off the usual path; needs levi.md")
 
     levi = commands.add_parser("levi", help="save Levi's answer or decision in his words")
     levi.add_argument("id")
@@ -59,6 +62,10 @@ def build_parser():
     gate = commands.add_parser("gate", help="run the ticket's checks.sh and move the ticket on the result")
     gate.add_argument("id")
     gate.add_argument("--timeout", type=int, default=tickets.GATE_TIMEOUT_SECONDS, help="seconds before the checks are stopped")
+
+    link = commands.add_parser("link-agent", help="link a Codex sub-agent rollout to a ticket")
+    link.add_argument("id")
+    link.add_argument("--thread-id", required=True, help="Codex sub-agent thread UUID")
 
     status = commands.add_parser("status", help="stage, round, and the first line and summary of every file")
     status.add_argument("id")
@@ -80,10 +87,10 @@ def run_new(args):
 
 def run_update(args):
     ticket = tickets.update_ticket(
-        args.id, args.note, args.stage, args.state, args.kind, args.title, args.target, args.more_rounds
+        args.id, args.note, args.stage, args.state, args.kind, args.title, args.target, args.more_rounds, args.closed
     )
     if ticket["stage"] == "done":
-        tickets.save_usage(ticket["id"], UsageIndex().by_ticket().get(ticket["id"]))
+        tickets.save_usage(ticket["id"], UsageIndex().by_ticket(include_codex=False).get(ticket["id"]))
     print("%s: %s, %s, round %d" % (ticket["id"], ticket["stage"], ticket["state"], ticket["rounds"]))
 
 
@@ -118,6 +125,9 @@ def run(args):
         run_red(args)
     elif args.command == "gate":
         run_gate(args)
+    elif args.command == "link-agent":
+        codex_rollouts.link_agent(args.id, args.thread_id)
+        print("Linked Codex sub-agent to %s" % args.id)
     elif args.command == "status":
         print(tickets.status_text(args.id))
     elif args.command == "list":
